@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draw & Guess (Realtime)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#fff7f2; --panel:#ffffff; --text:#2a3340; --muted:#5b6470; --accent:#ff7ac8;
+  }
+  body{margin:0;font-family:'Gowun Dodum', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;background:linear-gradient(180deg,#fff7e6,#fde4ff,#e7f6ff);color:var(--text)}
+  .shell{max-width:1100px;margin:20px auto;padding:12px}
+  .card{background:var(--panel);border:1px solid rgba(0,0,0,.06);border-radius:20px;padding:16px;margin-bottom:12px;box-shadow:0 10px 30px rgba(0,0,0,.12)}
+  h2,h3{font-family:'Jua', system-ui, sans-serif;color:var(--text)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  input,button,select,textarea{background:#fff;color:var(--text);border:2px solid rgba(0,0,0,.08);border-radius:14px;padding:10px 12px;font-size:16px}
+  input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px rgba(255,122,200,.18)}
+  button{cursor:pointer;transition:transform .08s ease, box-shadow .2s ease}
+  button:hover{transform:translateY(-1px)}
+  #create,#join,#start,#copy,#send,#brush,#eraser,#undo,#clear{background:linear-gradient(180deg,#ffd1e8,#ff9ad6);border:none;color:#4a2741;box-shadow:0 6px 14px rgba(255,122,200,.3)}
+  .pill{padding:8px 12px;border-radius:999px;border:1px solid rgba(0,0,0,.06);background:#fff0fa;color:#7b3e62}
+  .hidden{display:none}
+  canvas{width:100%;height:480px;background:#ffffff;border:2px solid rgba(0,0,0,.06);border-radius:16px;touch-action:none;box-shadow:inset 0 2px 8px rgba(0,0,0,.05)}
+  .chat{height:240px;overflow:auto;background:#fff;border:2px solid rgba(0,0,0,.06);border-radius:12px;padding:10px;box-shadow:inset 0 2px 8px rgba(0,0,0,.04)}
+  .name{color:#0b6aa2}
+  .warn{color:#f59e0b}
+  ul{list-style:none;padding-left:0}
+  li{margin:4px 0}
+  .tools button{margin-right:6px}
+  .bounce{animation:bounce .9s ease infinite}
+  @keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+  @keyframes confetti-fall{ 0%{transform:translateY(-20vh) rotate(0)} 100%{transform:translateY(80vh) rotate(720deg)} }
+  .confetti{position:fixed;top:-20vh;left:0;width:10px;height:14px;opacity:.9;pointer-events:none;will-change:transform;animation:confetti-fall 1.2s ease-out forwards}
+</style>
+
+<div class="shell">
+  <div class="card" id="v-lobby">
+    <h2>🖍️ 그려요! 맞춰요! (실시간)</h2>
+    <div class="row">
+      <input id="name" placeholder="당신의 이름" />
+      <button id="create">방 만들기</button>
+      <input id="roomCode" placeholder="방 코드 (예: ABCD)" />
+      <button id="join">참가</button>
+    </div>
+    <div style="margin-top:8px">
+      <details>
+        <summary>고급 설정 (옵션)</summary>
+        <div class="row" style="margin-top:6px">
+          <label>라운드<select id="rounds"><option>3</option><option selected>5</option><option>7</option></select></label>
+          <label>제한(초)<select id="seconds"><option>45</option><option selected>80</option><option>120</option></select></label>
+          <label>힌트<select id="hints"><option value="0">없음</option><option value="1" selected>2회</option><option value="2">3회</option></select></label>
+          <label>난이도<select id="diff"><option value="mix" selected>섞음</option><option value="easy">쉬움</option><option value="med">보통</option><option value="hard">어려움</option></select></label>
+        </div>
+        <div style="margin-top:6px">
+          <textarea id="custom" rows="3" style="width:100%" placeholder="커스텀 단어 (줄바꿈 구분)"></textarea>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div class="card hidden" id="v-room">
+    <div class="row" style="justify-content:space-between">
+      <div>
+        <span>방 코드: <b id="lbl-code"></b></span>
+        <span class="pill">라운드 <b id="lbl-round"></b></span>
+        <span class="pill">남은 시간: <b id="lbl-time">--</b>s</span>
+        <span class="pill">힌트: <b id="lbl-mask">—</b></span>
+      </div>
+      <div>
+        <button id="start">게임 시작</button>
+        <button id="copy">링크 복사</button>
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:8px">
+      <div class="card" style="flex:1.5">
+        <h3>그림판</h3>
+        <div class="row tools">
+          <button id="brush">🖍️ 브러시</button>
+          <button id="eraser">🧼 지우개</button>
+          <label>두께 <input id="size" type="range" min="2" max="28" value="6"></label>
+          <button id="undo">↶ 되돌리기</button>
+          <button id="clear">🗑️ 싹지우기</button>
+        </div>
+        <canvas id="board" width="1000" height="480"></canvas>
+
+        <div id="choices" class="row hidden" style="margin-top:8px"></div>
+        <div id="drawerTip" class="warn hidden">당신이 드로어입니다. 단어를 선택하고 그리세요.</div>
+      </div>
+
+      <div class="card" style="flex:1">
+        <h3>채팅 & 맞추기</h3>
+        <div class="chat" id="chat"></div>
+        <div class="row" style="margin-top:6px">
+          <input id="guess" placeholder="여기에 추측 입력 (정답 자동 채점)" style="flex:1">
+          <button id="send">말하기</button>
+        </div>
+        <div style="margin-top:10px">
+          <h3>Players</h3>
+          <ul id="players" style="padding-left:16px;margin:0"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card hidden" id="v-final">
+    <h2>최종 결과</h2>
+    <ol id="final"></ol>
+    <button id="restart">로비로</button>
+  </div>
+</div>
+
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
+<script>
+const qs = sel => document.querySelector(sel);
+const urlMatch = location.pathname.match(/\/r\/([A-Z0-9]{4})/);
+const socket = io({ transports:["websocket"] });
+const kidAvatars = ["🐯","🐼","🐵","🐰","🐱","🦊","🐻","🐨","🦁","🐸","🐷","🐮","🐶","🦄","🐥","🍓","🍉","🌟","🌈","🚀","🎈","🧸"];
+let audioCtx=null;
+function getAudio(){ if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)(); return audioCtx; }
+function playDing(){ try{ const ctx=getAudio(); const o=ctx.createOscillator(); const g=ctx.createGain(); o.type="sine"; o.frequency.setValueAtTime(880, ctx.currentTime); g.gain.setValueAtTime(0.0001, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime+0.02); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime+0.35); o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime+0.4);}catch(e){} }
+const confettiColors = ["#ff7ac8","#ffd166","#8be0ff","#59c2ff","#a7f3d0","#f472b6","#fca5a5","#fde68a"];
+function spawnConfetti(count=28){ for(let i=0;i<count;i++){ const d=document.createElement('div'); d.className='confetti'; d.style.left=Math.random()*100+'vw'; d.style.background=confettiColors[Math.floor(Math.random()*confettiColors.length)]; const dur=900+Math.random()*900; d.style.animationDuration=dur+'ms'; d.style.width=(8+Math.random()*8)+'px'; d.style.height=(10+Math.random()*10)+'px'; document.body.appendChild(d); setTimeout(()=>d.remove(), dur+300);} }
+
+let meName = "";
+let roomCode = "";
+let drawerId = null;
+let tool = { mode:"brush", size:6, color:"#ffffff" };
+let drawing=false, last=null;
+
+const canvas = qs("#board");
+const ctx = canvas.getContext("2d", { willReadFrequently:true });
+function resetCanvas(){ ctx.fillStyle="#0b0f1e"; ctx.fillRect(0,0,canvas.width,canvas.height); }
+
+function show(id, on){ const el=qs(id); on?el.classList.remove("hidden"):el.classList.add("hidden"); }
+function pushChat(text, who="sys"){
+  const div=document.createElement("div");
+  div.innerHTML = (who==="sys" ? "• " : `<span class="name">${who}</span>: `) + escapeHtml(text);
+  qs("#chat").appendChild(div);
+  qs("#chat").scrollTop = qs("#chat").scrollHeight;
+}
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, m=>({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[m])); }
+
+function copyLink(){
+  const link = location.origin + "/r/" + roomCode;
+  navigator.clipboard.writeText(link);
+  alert("링크 복사됨:\n"+link);
+}
+
+// Lobby
+qs("#create").onclick = () => {
+  meName = (qs("#name").value||"Guest").trim() || "Guest";
+  const rounds = parseInt(qs("#rounds").value,10);
+  const seconds = parseInt(qs("#seconds").value,10);
+  const hints = parseInt(qs("#hints").value,10);
+  const diff = qs("#diff").value;
+  const custom = qs("#custom").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+
+  socket.emit("room:create", { roundsTotal: rounds, secondsLimit: seconds, hintPlan: hints, difficulty: diff, customWords: custom }, ({code})=>{
+    roomCode = code;
+    joinRoom();
+  });
+};
+qs("#join").onclick = () => {
+  meName = (qs("#name").value||"Guest").trim() || "Guest";
+  roomCode = (qs("#roomCode").value||"").trim().toUpperCase();
+  if (!roomCode) return alert("방 코드를 입력하세요.");
+  joinRoom();
+};
+
+function joinRoom(){
+  socket.emit("room:join", { code: roomCode, name: meName }, (res)=>{
+    if(res?.error==="NO_ROOM") return alert("방이 없습니다.");
+    if(res?.error==="ROOM_FULL") return alert("정원 초과(최대 12명).");
+    enterRoom(res.state);
+    history.replaceState({}, "", "/r/" + roomCode);
+  });
+}
+
+function enterRoom(state){
+  show("#v-lobby", false);
+  show("#v-final", false);
+  show("#v-room", true);
+  resetCanvas();
+  qs("#lbl-code").textContent = state.code;
+  updateRoom(state);
+}
+
+// Room updates
+socket.on("room:update", (state)=> updateRoom(state));
+function updateRoom(state){
+  drawerId = state.drawerId;
+  qs("#lbl-round").textContent = `${state.roundNo} / ${state.roundsTotal}`;
+  const ul = qs("#players");
+  ul.innerHTML = "";
+  state.players.forEach(p=>{
+    const li=document.createElement("li");
+    const avatar = kidAvatars[p.name.codePointAt(0) % kidAvatars.length];
+    li.textContent = `${avatar} ${p.name} - ${p.score} ${p.id===drawerId?" (✍️)":""}`;
+    ul.appendChild(li);
+  });
+  qs("#drawerTip").classList.toggle("hidden", socket.id !== drawerId);
+  qs("#start").disabled = state.stage !== "lobby";
+}
+
+// Start game
+qs("#start").onclick = () => {
+  socket.emit("game:start", { code: roomCode }, (res)=>{
+    if(res?.error==="NEED_2_PLAYERS") alert("2명 이상 필요합니다.");
+  });
+};
+qs("#copy").onclick = copyLink;
+
+// Round prepare
+socket.on("round:prepare", ({ roundNo, drawerId: dId, choices })=>{
+  qs("#lbl-round").textContent = `${roundNo}`;
+  const box = qs("#choices");
+  box.innerHTML = "";
+  if (socket.id === dId) {
+    choices.forEach(w=>{
+      const btn = document.createElement("button");
+      btn.textContent = w;
+      btn.onclick = ()=> socket.emit("round:choose", { code: roomCode, word: w });
+      box.appendChild(btn);
+    });
+    box.classList.remove("hidden");
+  } else {
+    box.classList.add("hidden");
+  }
+  qs("#lbl-mask").textContent = "—";
+  qs("#lbl-time").textContent = "--";
+  pushChat(`라운드 ${roundNo} 준비`, "sys");
+});
+
+socket.on("round:start", ({ roundNo, drawerId: dId, mask, endsAt })=>{
+  qs("#choices").classList.add("hidden");
+  qs("#lbl-mask").textContent = mask.split("").join(" ");
+});
+
+socket.on("timer:tick", ({ timeLeft, mask })=>{
+  qs("#lbl-time").textContent = timeLeft;
+  qs("#lbl-time").classList.toggle('bounce', timeLeft<=10);
+  if (mask) qs("#lbl-mask").textContent = mask.split("").join(" ");
+});
+
+socket.on("hint:reveal", ({ mask })=>{
+  qs("#lbl-mask").textContent = mask.split("").join(" ");
+});
+
+socket.on("round:end", ({ reason, answer, firstGuesserId })=>{
+  const winner = (firstGuesserId && firstGuesserId===socket.id) ? "(🎉 당신이 1등!)" : "";
+  pushChat(`라운드 종료. 정답: "${answer}" ${winner}`, "sys");
+});
+
+socket.on("game:end", ({ finalScores })=>{
+  show("#v-room", false);
+  const ol = qs("#final");
+  ol.innerHTML = "";
+  finalScores.forEach((p,i)=>{
+    const li=document.createElement("li");
+    li.textContent = `${p.name} - ${p.score}`;
+    ol.appendChild(li);
+  });
+  show("#v-final", true);
+});
+
+// Guess
+qs("#send").onclick = submitGuess;
+qs("#guess").addEventListener("keydown", e => { if(e.key==="Enter") submitGuess(); });
+function submitGuess(){
+  const text = qs("#guess").value.trim(); if(!text) return;
+  qs("#guess").value = "";
+  socket.emit("chat:guess", { code: roomCode, text }, ()=>{});
+}
+socket.on("chat:message", ({ from, text })=> pushChat(text, from));
+socket.on("guess:correct", ({ you, points, first })=>{
+  if (you) {
+    pushChat(first ? `✅ 내가 정답 1등!(+${points})` : `✅ 내가 정답!(+${points})`, "sys");
+    playDing(); if(first) spawnConfetti(36);
+  } else {
+    pushChat(`✅ 정답자 보너스`, "sys");
+  }
+});
+
+// Drawing
+function screenToCanvas(e){
+  const rect = canvas.getBoundingClientRect();
+  const cx = ( (e.clientX ?? (e.touches?.[0]?.clientX||0)) - rect.left ) * (canvas.width/rect.width);
+  const cy = ( (e.clientY ?? (e.touches?.[0]?.clientY||0)) - rect.top ) * (canvas.height/rect.height);
+  return { x: cx, y: cy };
+}
+function beginStroke(pt){ if (socket.id !== drawerId) return; drawing = true; last = pt; }
+function addPoint(pt){ if (!drawing || socket.id !== drawerId) return; drawSeg(tool, last, pt); socket.emit("draw:stroke", { code: roomCode, stroke: { tool: tool.mode, size: tool.size, color: tool.color, a:last, b:pt }}); last = pt; }
+function endStroke(){ drawing=false; last=null; }
+
+function drawSeg(t, a, b){
+  ctx.lineJoin = ctx.lineCap = "round";
+  ctx.lineWidth = t.size;
+  if (t.mode==="eraser"){
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.strokeStyle = "rgba(0,0,0,1)";
+  } else {
+    ctx.globalCompositeOperation = "source-over";
+    ctx.strokeStyle = t.color || "#ffffff";
+  }
+  ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+}
+socket.on("draw:stroke", (s)=> drawSeg(s, s.a, s.b));
+
+canvas.addEventListener("mousedown", e=>{ beginStroke(screenToCanvas(e)); });
+canvas.addEventListener("mousemove", e=>{ if(drawing) addPoint(screenToCanvas(e)); });
+window.addEventListener("mouseup", endStroke);
+canvas.addEventListener("touchstart", e=>{ e.preventDefault(); beginStroke(screenToCanvas(e)); }, {passive:false});
+canvas.addEventListener("touchmove", e=>{ e.preventDefault(); if(drawing) addPoint(screenToCanvas(e)); }, {passive:false});
+canvas.addEventListener("touchend", endStroke);
+
+// Tools
+qs("#brush").onclick = ()=> tool.mode="brush";
+qs("#eraser").onclick = ()=> tool.mode="eraser";
+qs("#size").oninput = e=> tool.size = parseInt(e.target.value,10);
+qs("#undo").onclick = ()=> alert("데모: Undo는 멀티판에선 생략. (서버 동기화 필요)");
+qs("#clear").onclick = ()=> { if(socket.id===drawerId){ resetCanvas(); } };
+
+function boot(){
+  resetCanvas();
+  if (urlMatch) {
+    roomCode = urlMatch[1];
+    show("#v-lobby", true);
+    qs("#roomCode").value = roomCode;
+  }
+}
+boot();
+</script>
+</html>
+
+
